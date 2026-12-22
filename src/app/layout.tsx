@@ -26,6 +26,11 @@ export const metadata: Metadata = {
   title: "KARKI | Smart Finds. Better Prices.",
   description:
     "Discover affordable gadgets, electronics and everyday essentials at KARKI.",
+  icons: {
+    icon: [{ url: "/images/karky-icon.svg?v=2", type: "image/svg+xml" }],
+    shortcut: "/images/karky-icon.svg?v=2",
+    apple: "/images/karky-icon.svg?v=2",
+  },
 };
 
 export default function RootLayout({
