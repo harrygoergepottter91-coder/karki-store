@@ -92,16 +92,20 @@ export async function updateOrderStatus(
     backToOrder(orderId, "error=pickup_first");
   }
 
-  const { error } = await supabase
+  const { data: updatedRows, error } = await supabase
     .from("orders")
     .update({
       order_status: nextStatus,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", orderId);
+    .eq("id", orderId)
+    .select("id");
 
-  if (error) {
-    console.error("Order status update failed:", error);
+  if (error || !updatedRows || updatedRows.length === 0) {
+    console.error(
+      "Order status update failed:",
+      error ?? "No rows updated (check RLS)"
+    );
     backToOrder(orderId, "error=status_update");
   }
 
