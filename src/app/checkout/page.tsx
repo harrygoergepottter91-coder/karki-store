@@ -31,6 +31,18 @@ import { getProducts } from "@/lib/products";
 import { formatNaira } from "@/data/products";
 import type { Product } from "@/data/products";
 import OrderPaymentPanel from "@/components/checkout/OrderPaymentPanel";
+import {
+  sanitizeFullName,
+  sanitizePlaceName,
+  sanitizeAddress,
+  sanitizeEmail,
+  sanitizePromoCode,
+  normalizeNigerianPhone,
+  isValidNigerianPhone,
+  toE164NigerianPhone,
+  isValidEmail,
+  toTitleCase,
+} from "@/lib/sanitize";
 
 type CheckoutStage = "address" | "payment" | "review";
 type DeliveryMethod = "pickup" | "courier";
@@ -432,12 +444,32 @@ export default function CheckoutPage() {
     setCustomer((previous) => ({ ...previous, [field]: value }));
   };
 
-  const getNormalizedPhone = () => {
-    const phoneDigits = customer.phone.replace(/\D/g, "");
-    return phoneDigits.startsWith("234")
-      ? `+${phoneDigits}`
-      : `+234${phoneDigits.startsWith("0") ? phoneDigits.slice(1) : phoneDigits}`;
+  // Auto-corrects each field when the user leaves the input
+  const sanitizeFieldOnBlur = (field: keyof CustomerDetails) => {
+    setCustomer((prev) => {
+      switch (field) {
+        case "fullName":
+          return {
+            ...prev,
+            fullName: toTitleCase(sanitizeFullName(prev.fullName)),
+          };
+        case "phone":
+          return { ...prev, phone: normalizeNigerianPhone(prev.phone) };
+        case "email":
+          return { ...prev, email: sanitizeEmail(prev.email) };
+        case "address":
+          return { ...prev, address: sanitizeAddress(prev.address) };
+        case "city":
+          return { ...prev, city: sanitizePlaceName(prev.city) };
+        case "state":
+          return { ...prev, state: sanitizePlaceName(prev.state) };
+        default:
+          return prev;
+      }
+    });
   };
+
+  const getNormalizedPhone = () => toE164NigerianPhone(customer.phone);
 
   const saveGuestOrderRef = (orderNumber: string, email: string) => {
     try {
@@ -470,32 +502,48 @@ export default function CheckoutPage() {
   const handleContinueFromAddress = async () => {
     if (isCreatingQuoteOrder) return;
 
+    const cleanCustomer: CustomerDetails = {
+      fullName: toTitleCase(sanitizeFullName(customer.fullName)),
+      phone: normalizeNigerianPhone(customer.phone),
+      email: sanitizeEmail(customer.email),
+      address: sanitizeAddress(customer.address),
+      city: sanitizePlaceName(customer.city),
+      state: sanitizePlaceName(customer.state),
+    };
+
+    // Sync cleaned values back into the inputs so the user sees what was saved
+    setCustomer(cleanCustomer);
+
     const newErrors: string[] = [];
 
-    if (!customer.fullName.trim()) {
+    if (!cleanCustomer.fullName || cleanCustomer.fullName.length < 2) {
       newErrors.push("Please enter your full name.");
     }
 
-    if (!customer.phone.trim()) {
+    if (!cleanCustomer.phone) {
       newErrors.push("Please enter your phone number.");
+    } else if (!isValidNigerianPhone(cleanCustomer.phone)) {
+      newErrors.push(
+        "Please enter a valid 11-digit Nigerian phone number (e.g. 08012345678)."
+      );
     }
 
-    if (!customer.email.trim()) {
+    if (!cleanCustomer.email) {
       newErrors.push("Please enter your email address.");
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email)) {
+    } else if (!isValidEmail(cleanCustomer.email)) {
       newErrors.push("Please enter a valid email address.");
     }
 
     if (deliveryMethod === "courier") {
-      if (!customer.address.trim()) {
-        newErrors.push("Please enter your street address.");
+      if (!cleanCustomer.address || cleanCustomer.address.length < 5) {
+        newErrors.push("Please enter your complete street address.");
       }
 
-      if (!customer.city.trim()) {
+      if (!cleanCustomer.city) {
         newErrors.push("Please enter your city.");
       }
 
-      if (!customer.state.trim()) {
+      if (!cleanCustomer.state) {
         newErrors.push("Please enter your state.");
       }
     }
@@ -520,14 +568,14 @@ export default function CheckoutPage() {
     try {
       const { data, error } = await supabase.rpc("create_checkout_order", {
         p_checkout: {
-          fullName: customer.fullName.trim(),
-          email: customer.email.trim(),
-          phone: getNormalizedPhone(),
+          fullName: cleanCustomer.fullName,
+          email: cleanCustomer.email,
+          phone: toE164NigerianPhone(cleanCustomer.phone),
           deliveryMethod: "courier",
           paymentMethod: null,
-          address: customer.address.trim(),
-          city: customer.city.trim(),
-          state: customer.state.trim(),
+          address: cleanCustomer.address,
+          city: cleanCustomer.city,
+          state: cleanCustomer.state,
           promoCode: appliedPromo?.code ?? null,
           items: items.map(({ product, quantity }) => ({
             sku: product.id,
@@ -794,14 +842,14 @@ export default function CheckoutPage() {
       // CASE B: Pickup order -> create fresh order via RPC
       const { data, error } = await supabase.rpc("create_checkout_order", {
         p_checkout: {
-          fullName: customer.fullName.trim(),
-          email: customer.email.trim(),
+          fullName: toTitleCase(sanitizeFullName(customer.fullName)),
+          email: sanitizeEmail(customer.email),
           phone: getNormalizedPhone(),
           deliveryMethod: "pickup",
           paymentMethod: dbPaymentMethod,
-          address: customer.address.trim(),
-          city: customer.city.trim(),
-          state: customer.state.trim(),
+          address: sanitizeAddress(customer.address),
+          city: sanitizePlaceName(customer.city),
+          state: sanitizePlaceName(customer.state),
           promoCode: appliedPromo?.code ?? null,
           items: items.map(({ product, quantity }) => ({
             sku: product.id,
@@ -958,7 +1006,7 @@ export default function CheckoutPage() {
                 type="text"
                 value={promoInput}
                 onChange={(e) => {
-                  setPromoInput(e.target.value.toUpperCase());
+                  setPromoInput(sanitizePromoCode(e.target.value));
                   if (promoFeedback) setPromoFeedback(null);
                 }}
                 onKeyDown={(e) => {
@@ -1315,6 +1363,7 @@ export default function CheckoutPage() {
                             placeholder="Enter your full name"
                             autoComplete="name"
                             value={customer.fullName}
+                            onBlur={() => sanitizeFieldOnBlur("fullName")}
                             onChange={(event) =>
                               updateCustomer("fullName", event.target.value)
                             }
@@ -1332,19 +1381,16 @@ export default function CheckoutPage() {
                                 <Phone size={14} />
                               </span>
 
-                              <span className="flex shrink-0 items-center border-r border-white/10 px-3 text-xs font-semibold text-white/60">
-                                +234
-                              </span>
-
                               <input
                                 className="min-w-0 flex-1 bg-transparent px-3.5 text-sm text-white placeholder:text-white/30 outline-none"
                                 type="tel"
                                 autoComplete="tel"
-                                placeholder="801 234 5678"
+                                placeholder="08012345678"
                                 value={customer.phone}
                                 onChange={(event) =>
                                   updateCustomer("phone", event.target.value)
                                 }
+                                onBlur={() => sanitizeFieldOnBlur("phone")}
                               />
                             </div>
                           </label>
@@ -1365,6 +1411,7 @@ export default function CheckoutPage() {
                                 type="email"
                                 autoComplete="email"
                                 value={customer.email}
+                                onBlur={() => sanitizeFieldOnBlur("email")}
                                 onChange={(event) =>
                                   updateCustomer("email", event.target.value)
                                 }
@@ -1551,6 +1598,7 @@ export default function CheckoutPage() {
                                   placeholder="House number, street, area"
                                   autoComplete="street-address"
                                   value={customer.address}
+                                  onBlur={() => sanitizeFieldOnBlur("address")}
                                   onChange={(event) =>
                                     updateCustomer(
                                       "address",
@@ -1568,6 +1616,7 @@ export default function CheckoutPage() {
                                     placeholder="Your city"
                                     autoComplete="address-level2"
                                     value={customer.city}
+                                    onBlur={() => sanitizeFieldOnBlur("city")}
                                     onChange={(event) =>
                                       updateCustomer("city", event.target.value)
                                     }
@@ -1581,6 +1630,7 @@ export default function CheckoutPage() {
                                     placeholder="Your state"
                                     autoComplete="address-level1"
                                     value={customer.state}
+                                    onBlur={() => sanitizeFieldOnBlur("state")}
                                     onChange={(event) =>
                                       updateCustomer(
                                         "state",
@@ -1967,7 +2017,7 @@ export default function CheckoutPage() {
                               Phone number
                             </p>
                             <p className="mt-1 text-xs font-semibold text-white">
-                              +234 {customer.phone}
+                              {customer.phone}
                             </p>
                           </div>
 
