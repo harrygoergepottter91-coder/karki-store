@@ -103,6 +103,14 @@ const CHECKOUT_STEPS = [
   { number: 3, key: "review" as CheckoutStage, label: "Review", Icon: ClipboardCheck },
 ];
 
+const PICKUP_LOCATIONS = [
+  { id: "arcade", label: "Arcade" },
+  { id: "science_faculty", label: "Science Faculty" },
+  { id: "art_faculty", label: "Art Faculty" },
+] as const;
+
+type PickupLocationId = (typeof PICKUP_LOCATIONS)[number]["id"];
+
 function CheckoutStepper({
   currentStep,
   onStepClick,
@@ -197,6 +205,13 @@ export default function CheckoutPage() {
 
   const [deliveryMethod, setDeliveryMethod] =
     useState<DeliveryMethod>("pickup");
+  const [pickupLocation, setPickupLocation] =
+    useState<PickupLocationId>("arcade");
+
+  const selectedPickup =
+    PICKUP_LOCATIONS.find((loc) => loc.id === pickupLocation) ??
+    PICKUP_LOCATIONS[0];
+
   const [paymentMethod, setPaymentMethod] =
     useState<PaymentMethod | "">("");
 
@@ -847,7 +862,7 @@ export default function CheckoutPage() {
           phone: getNormalizedPhone(),
           deliveryMethod: "pickup",
           paymentMethod: dbPaymentMethod,
-          address: sanitizeAddress(customer.address),
+          address: selectedPickup.label,
           city: sanitizePlaceName(customer.city),
           state: sanitizePlaceName(customer.state),
           promoCode: appliedPromo?.code ?? null,
@@ -1095,7 +1110,7 @@ export default function CheckoutPage() {
 
       <p className="mt-4 text-[11px] leading-5 text-white/45">
         {deliveryMethod === "pickup"
-          ? "Zero delivery fee for campus pickup at Arcade, behind FMS / Science Faculty."
+          ? `Zero delivery fee for campus pickup at ${selectedPickup.label}.`
           : quoteReady
           ? `Courier quote confirmed${
               pendingCourierOrder?.latest_quote?.courier_name
@@ -1474,7 +1489,7 @@ export default function CheckoutPage() {
                             />
                           )}
 
-                          <div className="relative z-10 flex items-start gap-3">
+                          <div className="relative z-10 flex items-center gap-3">
                             <span
                               aria-hidden="true"
                               className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors ${
@@ -1486,18 +1501,13 @@ export default function CheckoutPage() {
                               <Store size={18} />
                             </span>
 
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center justify-between gap-2">
-                                <h3 className="text-xs font-bold text-white">
-                                  Pickup
-                                </h3>
-                                <span className="rounded-full bg-[#E4F11A] px-2.5 py-0.5 text-[10px] font-extrabold text-black">
-                                  FREE
-                                </span>
-                              </div>
-                              <p className="mt-1.5 text-[11px] leading-4 text-white/55">
-                                Collect at Arcade, behind FMS / Science Faculty.
-                              </p>
+                            <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                              <h3 className="text-base font-bold text-white">
+                                Pickup
+                              </h3>
+                              <span className="rounded-full bg-[#E4F11A] px-2.5 py-0.5 text-[10px] font-extrabold text-black">
+                                FREE
+                              </span>
                             </div>
                           </div>
                         </motion.button>
@@ -1559,6 +1569,58 @@ export default function CheckoutPage() {
                           </div>
                         </motion.button>
                       </div>
+
+                      {/* EXPANDING PICKUP LOCATION OPTIONS */}
+                      <AnimatePresence initial={false}>
+                        {deliveryMethod === "pickup" && (
+                          <motion.div
+                            initial={{ opacity: 0, height: 0 }}
+                            animate={{ opacity: 1, height: "auto" }}
+                            exit={{ opacity: 0, height: 0 }}
+                            transition={{
+                              duration: 0.28,
+                              ease: [0.22, 1, 0.36, 1],
+                            }}
+                            className="overflow-hidden"
+                          >
+                            <div className="mt-6 space-y-3 border-t border-white/10 pt-5">
+                              <p className="text-xs leading-5 text-white/60">
+                                Pickup is free at any of the three campus points
+                                below. Select where you would like to collect
+                                your order.
+                              </p>
+
+                              <div className="grid gap-2.5 sm:grid-cols-3">
+                                {PICKUP_LOCATIONS.map((loc) => {
+                                  const active = pickupLocation === loc.id;
+                                  return (
+                                    <button
+                                      key={loc.id}
+                                      type="button"
+                                      onClick={() => setPickupLocation(loc.id)}
+                                      aria-pressed={active}
+                                      className={`flex items-center justify-between gap-2 rounded-2xl border px-4 py-3.5 text-left text-xs font-bold transition-all ${
+                                        active
+                                          ? "border-[#E4F11A] bg-[#E4F11A]/[0.1] text-white"
+                                          : "border-white/10 bg-black/35 text-white/75 hover:border-white/25"
+                                      }`}
+                                    >
+                                      <span>{loc.label}</span>
+                                      {active && (
+                                        <Check
+                                          size={14}
+                                          className="shrink-0 text-[#E4F11A]"
+                                          strokeWidth={2.75}
+                                        />
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
 
                       {/* EXPANDING COURIER ADDRESS FIELDS */}
                       <AnimatePresence initial={false}>
@@ -2073,7 +2135,7 @@ export default function CheckoutPage() {
                             </div>
 
                             <p className="mt-2.5 text-xs leading-5 text-white/80">
-                              Arcade, behind FMS / Science Faculty.
+                              {selectedPickup.label}
                             </p>
 
                             <p className="mt-1.5 text-[11px] leading-5 text-white/50">
